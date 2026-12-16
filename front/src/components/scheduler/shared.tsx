@@ -143,7 +143,8 @@ const TargetPicker: React.FC<TargetPickerProps> = ({ selected, onChange }) => {
   const [contactsByBot, setContactsByBot] = useState<
     Record<string, ChannelContactResponse[]>
   >({});
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [contactsIncomplete, setContactsIncomplete] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -161,15 +162,22 @@ const TargetPicker: React.FC<TargetPickerProps> = ({ selected, onChange }) => {
               const contacts = await apiClient.get<ChannelContactResponse[]>(
                 `${API_AGENT_PREFIX}/channels/${bot.id}/contacts`,
               );
-              return [bot.id, contacts.filter((c) => c.is_approved)] as const;
+              return [
+                bot.id,
+                contacts.filter((c) => c.is_approved),
+                true,
+              ] as const;
             } catch {
-              return [bot.id, []] as const;
+              return [bot.id, [], false] as const;
             }
           }),
         );
         if (!cancelled) {
           setContactsByBot(Object.fromEntries(entries));
+          setContactsIncomplete(entries.some(([, , ok]) => !ok));
         }
+      } catch {
+        if (!cancelled) setContactsIncomplete(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -211,13 +219,21 @@ const TargetPicker: React.FC<TargetPickerProps> = ({ selected, onChange }) => {
     (bot) => (contactsByBot[bot.id]?.length ?? 0) > 0,
   );
 
+  const hasDefaultRecipient = Object.values(contactsByBot).some((contacts) =>
+    contacts.some((contact) => contact.is_default_task_recipient),
+  );
+  const deliveryHint = selected.length
+    ? null
+    : hasDefaultRecipient
+      ? "Получатели по умолчанию настроены."
+      : contactsIncomplete
+        ? "Не удалось проверить получателей по умолчанию."
+        : "Задача выполнится, но результат не придёт. Выберите получателя или настройте его в разделе «Настройки → Каналы».";
+
   if (!hasContacts) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        Нет подтверждённых контактов. Результат уйдёт получателям по умолчанию
-        (настраиваются в разделе «Настройки → Каналы»).
-      </p>
-    );
+    return deliveryHint ? (
+      <p className="text-sm text-muted-foreground">{deliveryHint}</p>
+    ) : null;
   }
 
   return (
@@ -255,9 +271,9 @@ const TargetPicker: React.FC<TargetPickerProps> = ({ selected, onChange }) => {
           </div>
         );
       })}
-      <p className="text-xs text-muted-foreground">
-        Ничего не выбрано — результат уйдёт получателям по умолчанию.
-      </p>
+      {deliveryHint && (
+        <p className="text-xs text-muted-foreground">{deliveryHint}</p>
+      )}
     </div>
   );
 };
