@@ -5,13 +5,23 @@ from __future__ import annotations
 from typing import Any
 
 from gigachat.settings import AUTH_URL as GIGACHAT_DEFAULT_AUTH_URL
-from gigachat.settings import BASE_URL as GIGACHAT_DEFAULT_BASE_URL
+from gigachat.settings import Settings as GigaChatSettings
 from langchain_gigachat import GigaChat
 from pydantic import AliasChoices, Field
 
 from giga_agent.conf import get_settings
 from giga_agent.connectors.base import BaseConnector
 from giga_agent.connectors.registry import ConnectorRegistry
+
+
+GIGACHAT_DEFAULT_BASE_URL = "https://api.giga.chat/v1"
+GIGACHAT_LEGACY_BASE_URL = "https://gigachat.devices.sberbank.ru/api/v1"
+
+
+def _production_base_url(url: str | None) -> str:
+    if not url or url.strip().rstrip("/") in {"", GIGACHAT_LEGACY_BASE_URL}:
+        return GIGACHAT_DEFAULT_BASE_URL
+    return url
 
 
 @ConnectorRegistry.register("gigachat")
@@ -37,7 +47,7 @@ class GigaChatConnector(BaseConnector):
         validation_alias=AliasChoices("gigachat_password", "password"),
     )
     gigachat_base_url: str | None = Field(
-        default_factory=lambda: GIGACHAT_DEFAULT_BASE_URL,
+        default=None,
         validation_alias=AliasChoices("gigachat_base_url", "base_url"),
     )
     gigachat_auth_url: str | None = Field(
@@ -97,13 +107,17 @@ class GigaChatConnector(BaseConnector):
 
     def get_connection_kwargs(self) -> dict[str, Any] | None:
         if self._is_from_env_mode():
-            return {"verify_ssl_certs": False, "streaming": True}
+            return {
+                "base_url": _production_base_url(GigaChatSettings().base_url),
+                "verify_ssl_certs": False,
+                "streaming": True,
+            }
 
         api_type = str(self.gigachat_api_type or "prod").strip().lower()
 
         if api_type == "prod":
             return {
-                "base_url": self.gigachat_base_url or GIGACHAT_DEFAULT_BASE_URL,
+                "base_url": _production_base_url(self.gigachat_base_url),
                 "auth_url": self.gigachat_auth_url or GIGACHAT_DEFAULT_AUTH_URL,
                 "credentials": self.gigachat_credentials or None,
                 "scope": self.gigachat_scope or "GIGACHAT_API_PERS",
@@ -134,11 +148,6 @@ class GigaChatConnector(BaseConnector):
         return GigaChat(model="GigaChat", **kwargs)
 
     async def check_connection(self) -> bool:
-        if self._is_from_env_mode():
-            llm = GigaChat(verify_ssl_certs=False)
-            await llm.aget_models()
-            return True
-
         kwargs = self.get_connection_kwargs()
         if kwargs is None:
             raise ValueError(
