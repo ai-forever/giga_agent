@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import uuid
 
 from langchain.tools import ToolRuntime
@@ -218,7 +219,8 @@ async def schedule_task(
 ):
     """Запланировать отложенную или периодическую фоновую задачу.
 
-    Если recipient_ids не указаны — результат уйдёт получателям по умолчанию.
+    Если recipient_ids не указаны, планировщик ищет получателей по умолчанию при выполнении.
+    Передай пользователю delivery_warning, если оно есть.
     """
     owner_id = _owner_id(runtime)
     try:
@@ -244,6 +246,25 @@ async def schedule_task(
             targets=targets,
             memory_tags=_current_memory_tags(runtime),
         )
+    delivery_status = "explicit"
+    delivery_warning = None
+    if not task.targets:
+        # Keep this best-effort check outside the session that saves the task.
+        try:
+            async with factory() as session:
+                defaults = await ChannelBotRepository(session).list_default_recipients_for_owner(owner_id)
+            if defaults:
+                delivery_status = "default_available"
+            else:
+                delivery_status = "no_default"
+                delivery_warning = "Задача сохранена, но сейчас нет получателя по умолчанию для результата."
+        except Exception:
+            logging.getLogger(__name__).warning("Could not check default task recipients", exc_info=True)
+            delivery_status = "unknown"
+            delivery_warning = "Задача сохранена, но проверить получателей по умолчанию не удалось."
+        if recipient_ids:
+            unresolved = "Ни один указанный получатель не найден. При выполнении будут проверены получатели по умолчанию."
+            delivery_warning = f"{unresolved} {delivery_warning}" if delivery_warning else unresolved
     return build_widget_tool_message(
         {
             "task_id": str(task.id),
@@ -251,6 +272,8 @@ async def schedule_task(
             "next_run": task.run_at.isoformat() if task.run_at else None,
             "recipients": len(task.targets) if task.targets else "default",
             "status": "scheduled",
+            "delivery_status": delivery_status,
+            **({"delivery_warning": delivery_warning} if delivery_warning else {}),
         },
         runtime=runtime,
     )
