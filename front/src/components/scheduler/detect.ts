@@ -7,12 +7,16 @@ const SCHEDULER_CARD_STATUSES = new Set(["scheduled", "updated"]);
 
 /**
  * If a tool result is a successful `schedule_task` / `edit_scheduled_task` call,
- * return the affected task id; otherwise null. Only successful calls qualify
+ * return the affected task id and optional delivery warning; otherwise null. Only successful calls qualify
  * (errors / non-scheduler tools return null). Used to promote the result out of
  * the tool-call list and render it as a standalone scheduler card in the message
  * flow (i.e. outside the collapsible agent run).
  */
-export const getScheduledTaskId = (resultMessage?: Message): string | null => {
+type ScheduledTaskCardResult = { taskId: string; deliveryWarning?: string };
+
+export const getScheduledTaskCardResult = (
+  resultMessage?: Message,
+): ScheduledTaskCardResult | null => {
   if (!resultMessage) return null;
   const ak = (resultMessage as any).additional_kwargs || {};
   if (!SCHEDULER_CARD_TOOLS.has(ak.tool_name)) return null;
@@ -26,7 +30,7 @@ export const getScheduledTaskId = (resultMessage?: Message): string | null => {
   }
   if (typeof content !== "string" || !content.trim()) return null;
 
-  const find = (node: unknown, depth: number): string | null => {
+  const find = (node: unknown, depth: number): ScheduledTaskCardResult | null => {
     if (depth > 4 || node == null) return null;
     if (typeof node === "string") {
       const s = node.trim();
@@ -54,7 +58,13 @@ export const getScheduledTaskId = (resultMessage?: Message): string | null => {
         SCHEDULER_CARD_STATUSES.has(obj.status) &&
         !obj.error
       ) {
-        return obj.task_id;
+        const deliveryWarning =
+          ak.tool_name === "schedule_task" &&
+          obj.status === "scheduled" &&
+          typeof obj.delivery_warning === "string"
+            ? obj.delivery_warning.trim() || undefined
+            : undefined;
+        return { taskId: obj.task_id, deliveryWarning };
       }
       for (const v of Object.values(obj)) {
         const r = find(v, depth + 1);

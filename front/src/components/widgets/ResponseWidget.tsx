@@ -4,7 +4,7 @@ import type { ToolCall } from "@langchain/core/messages/tool";
 import type { UseStream } from "@langchain/langgraph-sdk/react";
 
 import type { GraphState } from "../../interfaces";
-import { getScheduledTaskId } from "../scheduler/detect";
+import { getScheduledTaskCardResult } from "../scheduler/detect";
 import { ComposedBoard } from "./kit";
 import {
   compositionFor,
@@ -74,11 +74,16 @@ const ResponseWidget: React.FC<ResponseWidgetProps> = ({
   }
 
   // Карточка отложенной/периодической задачи.
-  const taskId = getScheduledTaskId(result);
-  if (taskId) {
+  const scheduledTask = getScheduledTaskCardResult(result);
+  if (scheduledTask) {
     return (
       <React.Suspense fallback={null}>
-        <SchedulerTaskChatCard taskId={taskId} />
+        {scheduledTask.deliveryWarning && (
+          <p role="status" className="mb-1.5 text-sm text-muted-foreground">
+            При создании задачи: {scheduledTask.deliveryWarning}
+          </p>
+        )}
+        <SchedulerTaskChatCard taskId={scheduledTask.taskId} />
       </React.Suspense>
     );
   }
