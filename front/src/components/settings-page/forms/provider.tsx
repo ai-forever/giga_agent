@@ -20,7 +20,7 @@ import type {
 
 const OPENAI_DEFAULT_BASE_URL = "https://api.openai.com/v1";
 const DEEPSEEK_DEFAULT_BASE_URL = "https://api.deepseek.com";
-const GIGACHAT_DEFAULT_BASE_URL = "https://gigachat.devices.sberbank.ru/api/v1";
+const GIGACHAT_DEFAULT_BASE_URL = "https://api.giga.chat/v1";
 const GIGACHAT_DEFAULT_AUTH_URL =
   "https://ngw.devices.sberbank.ru:9443/api/v2/oauth";
 
