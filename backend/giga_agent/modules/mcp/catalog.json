@@ -133,6 +133,16 @@
       "categories": ["ai", "models"],
       "url": "https://mcp.replicate.com/mcp",
       "auth_type": "oauth2"
+    },
+    {
+      "id": "health-vietnam",
+      "name": "Health Vietnam",
+      "description": "Клинические руководства, 13 безстейтовых медицинских калькуляторов (WHO Asia-Pacific) и справочник здравоохранения без ключа API (справочно, без ПДн).",
+      "icon": "https://www.google.com/s2/favicons?domain=healthvietnam.com&sz=64",
+      "homepage": "https://github.com/healthvietnam/healthvietnam.com",
+      "categories": ["docs", "search"],
+      "url": "https://healthvietnam.com/mcp",
+      "auth_type": "none"
     }
   ]
 }
