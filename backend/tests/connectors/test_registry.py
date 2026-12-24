@@ -9,7 +9,9 @@ from giga_agent.connectors.openai import OpenAIConnector
 from giga_agent.connectors.registry import ConnectorRegistry
 from giga_agent.connectors.tavily import TavilyConnector
 from gigachat.settings import AUTH_URL as GIGACHAT_DEFAULT_AUTH_URL
-from gigachat.settings import BASE_URL as GIGACHAT_DEFAULT_BASE_URL
+
+GIGACHAT_PUBLIC_BASE_URL = "https://api.giga.chat/v1"
+GIGACHAT_OLD_BASE_URL = "https://gigachat.devices.sberbank.ru/api/v1"
 
 
 class ConnectorRegistryTests(unittest.IsolatedAsyncioTestCase):
@@ -96,7 +98,7 @@ class ConnectorRegistryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             kwargs,
             {
-                "base_url": GIGACHAT_DEFAULT_BASE_URL,
+                "base_url": GIGACHAT_PUBLIC_BASE_URL,
                 "auth_url": GIGACHAT_DEFAULT_AUTH_URL,
                 "credentials": "token",
                 "scope": "GIGACHAT_API_PERS",
@@ -115,9 +117,16 @@ class ConnectorRegistryTests(unittest.IsolatedAsyncioTestCase):
             settings = await ConnectorRegistry.validate_settings("gigachat", {})
             self.assertEqual(settings, {})
             kwargs = ConnectorRegistry.get_connection_kwargs("gigachat", settings)
-            self.assertEqual(kwargs, {"streaming": True, "verify_ssl_certs": False})
+            self.assertEqual(
+                kwargs,
+                {
+                    "base_url": GIGACHAT_PUBLIC_BASE_URL,
+                    "streaming": True,
+                    "verify_ssl_certs": False,
+                },
+            )
 
-    async def test_gigachat_get_api_object_uses_plain_client_in_env_mode(self):
+    async def test_gigachat_get_api_object_uses_public_url_in_env_mode(self):
         with patch.dict(
             os.environ,
             {"GIGA_AGENT_GIGACHAT_FROM_ENV": "1"},
@@ -134,10 +143,13 @@ class ConnectorRegistryTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(result, mock_llm)
         mocked_llm.assert_called_once_with(
-            model="GigaChat", verify_ssl_certs=False, streaming=True
+            model="GigaChat",
+            base_url=GIGACHAT_PUBLIC_BASE_URL,
+            verify_ssl_certs=False,
+            streaming=True,
         )
 
-    async def test_gigachat_check_connection_uses_plain_client_in_env_mode(self):
+    async def test_gigachat_check_connection_uses_public_url_in_env_mode(self):
         with patch.dict(
             os.environ,
             {"GIGA_AGENT_GIGACHAT_FROM_ENV": "1"},
@@ -154,8 +166,51 @@ class ConnectorRegistryTests(unittest.IsolatedAsyncioTestCase):
                 result = await connector.check_connection()
 
         self.assertTrue(result)
-        mocked_llm.assert_called_once_with(verify_ssl_certs=False)
+        mocked_llm.assert_called_once_with(
+            base_url=GIGACHAT_PUBLIC_BASE_URL, verify_ssl_certs=False, streaming=True
+        )
         mock_llm.aget_models.assert_awaited_once()
+
+    async def test_gigachat_migrates_saved_legacy_public_url(self):
+        for old_url in (GIGACHAT_OLD_BASE_URL, f"{GIGACHAT_OLD_BASE_URL}/"):
+            with self.subTest(old_url=old_url):
+                settings = await ConnectorRegistry.validate_settings(
+                    "gigachat", {"gigachat_api_type": "prod", "base_url": old_url}
+                )
+                kwargs = ConnectorRegistry.get_connection_kwargs("gigachat", settings)
+                self.assertEqual(kwargs["base_url"], GIGACHAT_PUBLIC_BASE_URL)
+                self.assertEqual(kwargs["auth_url"], GIGACHAT_DEFAULT_AUTH_URL)
+
+    async def test_gigachat_keeps_explicit_custom_and_dev_urls(self):
+        for api_type, base_url in (
+            ("prod", "https://gigachat.example/custom/v1"),
+            ("prod", f"{GIGACHAT_OLD_BASE_URL}/custom"),
+            ("dev", GIGACHAT_OLD_BASE_URL),
+        ):
+            with self.subTest(api_type=api_type, base_url=base_url):
+                settings = await ConnectorRegistry.validate_settings(
+                    "gigachat", {"api_type": api_type, "base_url": base_url}
+                )
+                kwargs = ConnectorRegistry.get_connection_kwargs("gigachat", settings)
+                self.assertEqual(kwargs["base_url"], base_url)
+
+    async def test_gigachat_env_url_migrates_legacy_but_keeps_custom(self):
+        custom = "https://gigachat.example/custom/v1"
+        for base_url, expected in (
+            (f"{GIGACHAT_OLD_BASE_URL}/", GIGACHAT_PUBLIC_BASE_URL),
+            (custom, custom),
+        ):
+            with self.subTest(base_url=base_url), patch.dict(
+                os.environ,
+                {
+                    "GIGA_AGENT_GIGACHAT_FROM_ENV": "1",
+                    "GIGACHAT_BASE_URL": base_url,
+                },
+                clear=True,
+            ):
+                reset_settings_cache()
+                connector = GigaChatConnector()
+                self.assertEqual(connector.get_connection_kwargs()["base_url"], expected)
 
     async def test_tavily_env_fallback(self):
         with patch.dict(os.environ, {"TAVILY_API_KEY": "tvly-env"}, clear=True):
