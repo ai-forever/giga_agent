@@ -34,6 +34,16 @@
       "oauth_scope": "auth profile"
     },
     {
+      "id": "moyovsyo",
+      "name": "Моё всё",
+      "description": "Личный дневник для учёта сна, питания, веса, привычек и тренировок. Запись данных и анализ динамики за выбранный период.",
+      "icon": "https://moyovsyo.ru/moyovsyo-logo.png",
+      "homepage": "https://moyovsyo.ru/mcp-server",
+      "categories": ["ru"],
+      "url": "https://moyovsyo.ru/mcp",
+      "auth_type": "oauth2"
+    },
+    {
       "id": "github",
       "name": "GitHub",
       "description": "Репозитории, issues, pull requests и код на GitHub через официальный MCP-сервер.",
