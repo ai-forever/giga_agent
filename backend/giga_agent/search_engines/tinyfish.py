@@ -9,9 +9,15 @@ from typing import Any, Literal
 import httpx
 from pydantic import Field, PrivateAttr
 
+from giga_agent.core.logging import get_logger
 from giga_agent.connectors.tinyfish import TINYFISH_CLIENT_NAME, TINYSEARCH_URL
 from giga_agent.search_engines.base import BaseSearchEngine
 from giga_agent.search_engines.registry import SearchEngineRegistry
+
+logger = get_logger(__name__)
+
+# Bounded so a deep-research batch does not trip per-minute rate limits.
+TINYSEARCH_MAX_CONCURRENCY = 4
 
 # TinySearch accepts queries up to 2000 characters and returns 10 results a page.
 TINYSEARCH_MAX_QUERY_CHARS = 2000
@@ -28,10 +34,6 @@ class TinyfishSearchEngine(BaseSearchEngine):
         default=None,
         description="Optional result type: web, news or research_paper",
     )
-    base_url: str = Field(
-        default=TINYSEARCH_URL,
-        description="TinySearch API endpoint",
-    )
 
     _api_key: str | None = PrivateAttr(default=None)
 
@@ -44,6 +46,11 @@ class TinyfishSearchEngine(BaseSearchEngine):
         return await super().validate_settings(settings)
 
     async def check_connection(self) -> bool:
+        if not self._resolve_api_key():
+            raise ValueError(
+                "TinyFish API key is not configured. "
+                "Provide connector credentials or set TINYFISH_API_KEY."
+            )
         return True
 
     async def init(self) -> None:
@@ -64,7 +71,7 @@ class TinyfishSearchEngine(BaseSearchEngine):
         if self.domain_type:
             params["domain_type"] = self.domain_type
         response = await client.get(
-            self.base_url,
+            TINYSEARCH_URL,
             headers={
                 "X-API-Key": self._api_key,
                 "X-TF-Client-Name": TINYFISH_CLIENT_NAME,
@@ -103,12 +110,39 @@ class TinyfishSearchEngine(BaseSearchEngine):
                 f"TinySearch queries are limited to {TINYSEARCH_MAX_QUERY_CHARS} characters."
             )
 
+        semaphore = asyncio.Semaphore(TINYSEARCH_MAX_CONCURRENCY)
+
+        async def run(client: httpx.AsyncClient, query: str) -> dict[str, Any]:
+            async with semaphore:
+                return await self._search_one(client, query)
+
         async with httpx.AsyncClient(timeout=30.0) as client:
-            return list(
-                await asyncio.gather(
-                    *(self._search_one(client, q) for q in prepared_queries)
-                )
+            outcomes = await asyncio.gather(
+                *(run(client, q) for q in prepared_queries),
+                return_exceptions=True,
             )
+
+        for outcome in outcomes:
+            if isinstance(outcome, BaseException) and not isinstance(
+                outcome, Exception
+            ):
+                raise outcome
+        failures = [o for o in outcomes if isinstance(o, Exception)]
+        if len(failures) == len(outcomes):
+            raise failures[0]
+
+        results: list[dict[str, Any]] = []
+        for query, outcome in zip(prepared_queries, outcomes):
+            if isinstance(outcome, Exception):
+                # Keep the batch: one failed query returns no results.
+                logger.warning(
+                    "TinySearch query failed (%s); returning no results for it",
+                    type(outcome).__name__,
+                )
+                results.append({"query": query, "result": {"results": []}})
+            else:
+                results.append(outcome)
+        return results
 
     def _resolve_api_key(self) -> str:
         if self.connector is not None and (self.connector.api_key or "").strip():

@@ -162,6 +162,57 @@ class TinyfishSearchEngineTests(unittest.IsolatedAsyncioTestCase):
                 await connector.check_connection()
         self.assertNotIn("tf_secret_key", str(ctx.exception))
 
+    def test_base_url_is_not_configurable(self):
+        self.assertNotIn("base_url", TinyfishSearchEngine.model_fields)
+
+    async def test_check_connection_requires_key(self):
+        with patch.dict(os.environ, {}, clear=True):
+            engine = TinyfishSearchEngine(connector=None)
+            with self.assertRaisesRegex(ValueError, "TINYFISH_API_KEY"):
+                await engine.check_connection()
+
+    async def test_one_failed_query_keeps_the_batch(self):
+        engine = TinyfishSearchEngine(connector=TinyfishConnector(api_key="k"))
+        await engine.init()
+        request = httpx.Request("GET", "https://api.search.tinyfish.ai/")
+        limited = httpx.Response(429, request=request)
+        ok = _json_response(
+            {"results": [{"title": "A", "url": "https://a.example", "snippet": "a"}]}
+        )
+
+        async def fake_get(url, headers, params):
+            if params["query"] == "bad":
+                return limited
+            return ok
+
+        mock_client = _mock_client(None)
+        mock_client.get.side_effect = fake_get
+        with patch(
+            "giga_agent.search_engines.tinyfish.httpx.AsyncClient",
+            return_value=mock_client,
+        ):
+            results = await engine._search(["good", "bad"])
+            self.assertEqual(
+                results,
+                [
+                    {
+                        "query": "good",
+                        "result": {
+                            "results": [
+                                {
+                                    "title": "A",
+                                    "url": "https://a.example",
+                                    "snippet": "a",
+                                }
+                            ]
+                        },
+                    },
+                    {"query": "bad", "result": {"results": []}},
+                ],
+            )
+            with self.assertRaises(httpx.HTTPStatusError):
+                await engine._search(["bad"])
+
 
 if __name__ == "__main__":
     unittest.main()
