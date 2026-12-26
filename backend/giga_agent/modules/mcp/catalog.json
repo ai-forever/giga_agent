@@ -44,6 +44,21 @@
       "auth_type": "oauth2"
     },
     {
+      "id": "skyny",
+      "name": "Skyny",
+      "description": "Каталог моделей для изображений, видео, музыки, озвучки и транскрибации, цены и баланс Skyny. Подключение только для чтения.",
+      "icon": "https://skyny.ru/static/media/icons/icon-512.png",
+      "homepage": "https://skyny.ru/mcp",
+      "categories": [
+        "ru",
+        "ai",
+        "models"
+      ],
+      "url": "https://skyny.ru/api/mcp/",
+      "auth_type": "oauth2",
+      "oauth_scope": "skyny:read"
+    },
+    {
       "id": "github",
       "name": "GitHub",
       "description": "Репозитории, issues, pull requests и код на GitHub через официальный MCP-сервер.",
