@@ -44,6 +44,17 @@
       "auth_type": "oauth2"
     },
     {
+      "id": "river-publisher",
+      "name": "River Publisher",
+      "description": "Автопостинг в соцсетях. Проверьте календарь и подготовьте пост в чате. Выберите время в River Publisher, и пост выйдет автоматически.",
+      "icon": "https://post.riverproduction.ru/river-next/river-icon.png",
+      "homepage": "https://post.riverproduction.ru/",
+      "categories": ["ru"],
+      "url": "https://post.riverproduction.ru/river-next/forge/publisher-mcp",
+      "auth_type": "oauth2",
+      "oauth_scope": "channels:read posts:read drafts:write"
+    },
+    {
       "id": "github",
       "name": "GitHub",
       "description": "Репозитории, issues, pull requests и код на GitHub через официальный MCP-сервер.",
